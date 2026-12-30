@@ -16,7 +16,9 @@ const types = {
 createServer(async (request, response) => {
   const pathname = new URL(request.url, 'http://localhost').pathname
   if (pathname.startsWith(prefix)) {
-    const file = resolve(root, pathname.slice(prefix.length) || 'index.html')
+    const rel = pathname.slice(prefix.length)
+    const target = !rel || rel.endsWith('/') ? `${rel}index.html` : rel
+    const file = resolve(root, target)
     if (file.startsWith(root + sep) && types[extname(file)]) {
       try {
         const content = await readFile(file)

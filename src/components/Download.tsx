@@ -1,4 +1,5 @@
-import { CERTIFICATE_URL, release } from '../release'
+import { PORTAL_HREF } from '../lib/routes'
+import { CERTIFICATE_URL, RELEASES_URL, release } from '../release'
 
 export default function Download() {
   const { ios, mac } = release
@@ -20,9 +21,9 @@ export default function Download() {
         <div className="platforms">
           <article id={ios.anchor} tabIndex={-1} aria-labelledby="ios-title">
             <h3 id="ios-title">iPhone &amp; iPad</h3>
-            <p className="platform-meta">{ios.minimum} · IPA · {ios.sizeMb} MB</p>
+            <p className="platform-meta">{ios.minimum} · v{ios.version} · IPA · {ios.sizeMb} MB</p>
             <h4>Before you download</h4>
-            <p>This GitHub package requires signing before you can install it.</p>
+            <p>Includes the Apple Watch app. This GitHub package requires signing before you can install it.</p>
             <ol>
               <li>Have a compatible signing certificate and provisioning profile ready.</li>
               <li>Download the IPA, then sign and install it using your signing tool’s instructions.</li>
@@ -33,13 +34,21 @@ export default function Download() {
           </article>
           <article id={mac.anchor} tabIndex={-1} aria-labelledby="mac-title">
             <h3 id="mac-title">Mac</h3>
-            <p className="platform-meta">{mac.minimum} · ZIP · {mac.sizeMb} MB</p>
+            <p className="platform-meta">{mac.minimum} · v{mac.version} · ZIP · {mac.sizeMb} MB</p>
             <h4>Install on your Mac</h4>
             <p>Download and unzip the archive, then move Listenify to Applications.</p>
             <p>If macOS reports a problem opening it, check the release notes or contact the maintainer before proceeding.</p>
             <a className="button button-download" href={mac.url}>Download Mac ZIP <span aria-hidden="true">↓</span></a>
             <p className="filename">{mac.fileName}</p>
           </article>
+        </div>
+        <div className="download-post">
+          <p>
+            Bought a paid plan on Patreon?{' '}
+            <a className="text-link" href={PORTAL_HREF}>Claim your purchase code</a> with your
+            Listenify account, then redeem it in the app.
+          </p>
+          <a className="text-link" href={RELEASES_URL}>All releases on GitHub <span aria-hidden="true">↗</span></a>
         </div>
       </div>
     </section>

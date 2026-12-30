@@ -18,13 +18,21 @@ test('production assets, SEO and downloads work under the Pages subpath', async 
   await expect(page).toHaveURL(/#download$/)
   const ios = page.getByRole('article', { name: 'iPhone & iPad' })
   const mac = page.getByRole('article', { name: 'Mac' })
-  await expect(ios.getByText('iOS or iPadOS 26+')).toBeVisible()
+  await expect(ios.getByText('iOS or iPadOS 18+')).toBeVisible()
   await expect(ios.getByText('requires signing', { exact: false })).toBeVisible()
   await expect(mac.getByText('macOS 26+')).toBeVisible()
   await expect(ios.getByRole('link', { name: 'Download iPhone & iPad IPA' })).toHaveAttribute('href',
-    'https://github.com/dylans2010/Opentune/releases/download/v2.0.2/Listenify-2.0.2.ipa')
+    'https://github.com/dylans2010/Opentune/releases/download/v2.0.3/Listenify-2.0.3.ipa')
   await expect(mac.getByRole('link', { name: 'Download Mac ZIP' })).toHaveAttribute('href',
     'https://github.com/dylans2010/Opentune/releases/download/v2.0.2/Listenify-2.0.2-macOS.zip')
+
+  const plans = page.locator('#plans')
+  await expect(plans.getByRole('heading', { name: 'Pick the plan that fits you.' })).toBeVisible()
+  await expect(plans.getByRole('link', { name: /Purchase Paid Plans/ })).toHaveAttribute('href',
+    'https://www.patreon.com/c/buy_listenify/membership')
+  await expect(plans.getByRole('link', { name: 'Claim Purchase Code' })).toHaveAttribute('href',
+    './purchase-code/')
+
   await page.getByRole('link', { name: 'Mac installation' }).click()
   await expect(page).toHaveURL(/#install-mac$/)
   expect(errors).toEqual([])
@@ -93,4 +101,30 @@ test('icon previews, feature details and section layouts stay usable across view
   await expect(page.getByText('Previewing Aurora.')).toBeVisible()
   await page.getByText('More ways to listen').click()
   await expect(page.getByText('Library and playlists')).toBeVisible()
+})
+
+test('purchase-code portal loads cleanly on direct navigation and reload', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('response', response => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`)
+  })
+
+  await page.goto('./purchase-code/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Claim your purchase code' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to site' })).toHaveAttribute('href', '../')
+
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Claim your purchase code' })).toBeVisible()
+
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
+    expect(overflow, `Horizontal overflow on /purchase-code/ at ${width}px`).toBe(false)
+  }
+
+  expect(errors).toEqual([])
 })

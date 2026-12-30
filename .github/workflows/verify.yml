@@ -23,5 +23,6 @@ jobs:
           git diff --exit-code -- docs
           test -z "$(git ls-files --others --exclude-standard -- docs)"
           test -f docs/.nojekyll
+          test -f docs/purchase-code/index.html
       - run: npx playwright install --with-deps chromium
       - run: npm test

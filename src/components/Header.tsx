@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
 import { asset } from '../assets'
+import { PORTAL_HREF } from '../lib/routes'
 
 const links = [
   { href: '#features', label: 'Features' },
   { href: '#icons', label: 'Icons' },
+  { href: '#plans', label: 'Plans' },
   { href: '#privacy', label: 'Privacy' },
 ]
 
@@ -42,6 +44,7 @@ export default function Header() {
           {links.map(({ href, label }) => (
             <a key={href} href={href} onClick={() => followLink(href)}>{label}</a>
           ))}
+          <a href={PORTAL_HREF} onClick={() => setOpen(false)}>Claim code</a>
           <a className="nav-install" href="#download" onClick={() => followLink('#download')}>Get Listenify</a>
         </nav>
       </div>
