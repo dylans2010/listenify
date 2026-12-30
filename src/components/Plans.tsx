@@ -1,52 +1,84 @@
+import { useEffect, useState } from 'react'
 import { PLAN_URL } from '../assets'
+import { backendConfigured } from '../lib/config'
+import { fetchPublicPlans, type PublicPlan } from '../lib/plans'
 import { PORTAL_HREF } from '../lib/routes'
 
-type Plan = {
-  name: string
-  price: string
-  summary: string
-  highlights: string[]
-  wide?: boolean
-  featured?: boolean
-}
-
-const plans: Plan[] = [
+/** Bundled copy, shown until the database catalog loads or when it is unreachable. */
+const fallbackPlans: PublicPlan[] = [
   {
-    name: 'Plus',
+    id: 'plus',
+    name: 'Listenify Plus',
     price: '$1.99',
+    currency: 'USD',
     summary: 'Enjoy ad-free listening and more personalization.',
+    description: '',
     highlights: ['Ad-free listening', 'Additional themes & icons'],
+    featured: false,
+    wide: false,
   },
   {
-    name: 'Pro',
+    id: 'pro',
+    name: 'Listenify Pro',
     price: '$3.99',
+    currency: 'USD',
     summary: 'Advanced customization and intelligent discovery.',
+    description: '',
     highlights: ['All Plus benefits', 'Advanced StyleKit', 'Smart Shuffle & Song to Note', 'Advanced player layouts'],
+    featured: false,
+    wide: false,
   },
   {
-    name: 'Premium',
+    id: 'premium',
+    name: 'Listenify Premium',
     price: '$5.99',
+    currency: 'USD',
     summary: 'Advanced audio and intelligence tools.',
+    description: '',
     highlights: ['All Pro benefits', 'Advanced AX DJ & Sing', 'Advanced Audio Experience', 'Advanced Rewind statistics'],
     featured: true,
+    wide: false,
   },
   {
-    name: 'Unlimited',
+    id: 'unlimited',
+    name: 'Listenify Unlimited',
     price: '$8.99',
+    currency: 'USD',
     summary: 'Cloud storage, backups and device sync.',
+    description: '',
     highlights: ['All Premium benefits', 'Extended cloud storage', 'Advanced cloud backups', 'Advanced device sync'],
+    featured: false,
     wide: true,
   },
   {
-    name: 'One',
+    id: 'one',
+    name: 'Listenify One',
     price: '$11.99',
+    currency: 'USD',
     summary: 'Everything Listenify offers.',
+    description: '',
     highlights: ['All Unlimited benefits', 'Exclusive themes, icons & transitions', 'Early access to eligible features', 'Priority support'],
+    featured: false,
     wide: true,
   },
 ]
 
 export default function Plans() {
+  const [plans, setPlans] = useState<PublicPlan[]>(fallbackPlans)
+
+  useEffect(() => {
+    if (!backendConfigured()) return
+    const controller = new AbortController()
+    fetchPublicPlans(controller.signal)
+      .then((loaded) => {
+        if (loaded.length > 0) setPlans(loaded)
+      })
+      .catch(() => {
+        // Keep the bundled plans when the catalog cannot be loaded.
+      })
+    return () => controller.abort()
+  }, [])
+
   return (
     <section className="plans-section" id="plans" tabIndex={-1} aria-labelledby="plans-title">
       <div className="wrap">
@@ -76,13 +108,17 @@ export default function Plans() {
             <article
               key={plan.name}
               className={`plan-card${plan.wide ? ' plan-wide' : ''}${plan.featured ? ' plan-featured' : ''}`}
+              key={plan.id}
+              className={`plan-card reveal${plan.wide ? ' plan-wide' : ''}${plan.featured ? ' plan-featured' : ''}`}
             >
               <header className="plan-head">
-                <h3>Listenify {plan.name}</h3>
-                <span className="plan-price">
-                  {plan.price}
-                  <small>/ month</small>
-                </span>
+                <h3>{plan.name}</h3>
+                {plan.price && (
+                  <span className="plan-price">
+                    {plan.price}
+                    <small>/ month</small>
+                  </span>
+                )}
               </header>
               <p className="plan-desc">{plan.summary}</p>
               <ul className="plan-list">
@@ -90,13 +126,21 @@ export default function Plans() {
                   <li key={item}>{item}</li>
                 ))}
               </ul>
+              {plan.summary && <p className="plan-desc">{plan.summary}</p>}
+              {plan.highlights.length > 0 && (
+                <ul className="ticks plan-list">
+                  {plan.highlights.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              )}
               <a
                 className={`button ${plan.featured ? 'button-primary' : 'button-secondary'} plan-btn`}
                 href={PLAN_URL}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Get {plan.name}
+                Get {plan.name.replace(/^Listenify\s+/i, '')}
               </a>
             </article>
           ))}

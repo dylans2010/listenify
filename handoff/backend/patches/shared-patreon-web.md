@@ -3,117 +3,92 @@
 All changes are written for the OpenTune repository (`PaidKit/supabase/`). They
 were produced from an audit of `main`; adapt them if `main` moved.
 
-## 1. `_shared/patreon.ts`
+## 1. Temporary-key issuer after a verified purchase
 
-Add a read-only verification helper used by `pk-fulfillment-claim` and
-`pk-fulfillment-replace` (no entitlement writes):
+In the verified Patreon purchase path (`pk-patreon-webhook` and
+`reconcilePatreonLink` / any purchase confirmation job), after a membership is
+verified and mapped to a paid plan:
 
-```ts
-export async function verifyCurrentMembership(
-  client: SupabaseClient,
-  link: PatreonLinkRow,
-): Promise<{ status: string; evaluation: PatreonEvaluation | null; transient: boolean; error_code: string | null }>
-```
+1. Load `fulfillment_web_config` from `pk_configuration`. If `enabled` is not
+   `true`, keep current behavior. Do not create a temp key.
+2. Generate a random temporary key: at least 32 bytes, base64url. Never store or
+   log the plaintext.
+3. Digest it with `hmacDigest(PK_KEY_PEPPER, "temp:" + tempKey)`.
+4. Call `pk_private.pk_fulfillment_issue_temp_key` with the digest, plan id,
+   episode key (`patreon:{campaign_id}:{patreon_user_id}:{purchase_id}`), Patreon
+   ids and `expires_at = now + temp_key_ttl_minutes` (default 30 minutes).
+5. Deliver the return link to the buyer:
 
-Implementation: reuse the token load/refresh + `fetchPatreonIdentity` +
-`evaluatePatreonMembership` logic already inside `reconcilePatreonLink`, but
-**do not** call `pk_apply_patreon_entitlement` / `pk_revoke_patreon_entitlement`.
-Optionally persist the fresh row into `pk_patreon_memberships` so
-`pk-fulfillment-status` can show the verification time.
+   ```
+   {allowed_origin}{return_path}#temp_key={tempKey}
+   ```
 
-Also update `reconcilePatreonLink` for the approved entitlement model:
+   For example by purchase confirmation email or the Patreon success page. Use
+   the fragment so the key never passes through server logs or referrers. Never
+   put the activation code in the link.
 
-- If a `pk_fulfillment_records` row exists for the account and
-  `fulfillment_web_config.enabled = true`, do not apply a Patreon entitlement
-  while the record is not `redeemed`. Keep the stored verified membership and
-  mapped plan only.
-- Once the record is `redeemed`, keep using `pk_apply_patreon_entitlement`
-  (renewal, upgrade, downgrade) and `pk_revoke_patreon_entitlement` on cancel or
-  decline, exactly as today.
-- Members linked before the flag was enabled stay grandfathered (current
-  behavior) so no working access is removed.
+If a second key is issued for the same purchase, the database revokes the
+older key. Issuance stops when the plan's `max_keys` codes are already issued.
 
-## 2. Web OAuth continuation (additive; native behavior unchanged)
+## 2. Entitlement model decision
 
-### `pk-patreon-link` (`action: "connect"`)
+Today: a verified Patreon link grants a Patreon entitlement directly. The
+proposed model for this flow:
 
-Read optional body fields:
+- A paid purchase becomes claimable (fulfillment record + temporary key) with
+  no entitlement yet for new purchases.
+- `pk-fulfillment-claim` issues one plan-bound, single-use activation code per
+  device slot up to the plan's `max_keys`.
+- The listener redeems the code in the app. That first account binds the code
+  and gets access through the Patreon source, so later webhooks keep, upgrade
+  or end it.
+- Existing link-granted members stay grandfathered until a migration decision
+  is made. Independent admin/key grants are never touched.
 
-```json
-{ "client": "web", "return_origin": "https://dylans2010.github.io", "return_path": "/purchase-code/" }
-```
-
-When `client === "web"`:
-
-1. Load `fulfillment_web_config` from `pk_configuration`.
-2. Require `enabled === true` and `return_origin` in `allowed_origins`.
-3. Require `return_path` to equal `return_path` from config (default
-   `/purchase-code/`) and start with `/` with no `//`, scheme or query.
-4. Store `{ client: "web", origin, path }` in `pk_patreon_oauth_states.metadata`
-   next to the existing state hash.
-5. Return `authorize_url` as today. Reject unapproved origins with
-   `INVALID_REQUEST`.
-
-The `state` value, `expires_at`, single-use consumption, rate limits and the
-link rules stay unchanged. Native calls without `client` keep working.
-
-### `pk-patreon-callback`
-
-After consuming the state, read its `metadata`. If `client === "web"`, redirect
-(302, `Cache-Control: no-store`) to:
-
-```
-{origin}{path}?patreon={connected|connected_pending|cancelled|error}&reason={sanitized_reason}
-```
-
-- Validate the stored origin/path again against the current allowlist before
-  redirecting. Never trust request data for the redirect.
-- Reasons are the existing short codes (`cancelled`, `state_expired`,
-  `invalid_state`, `account_already_linked`, `patreon_already_linked`,
-  `verification_pending`, etc.). No tokens, codes, state, membership payload or
-  key data in the URL.
-- Native states (no `client`) keep `listenify://patreon/complete?status=...`.
+Dylan must approve this model before it ships. Until then the website live flow
+stays disabled because the endpoints are not deployed.
 
 ## 3. CORS
 
-For `pk-fulfillment-status`, `pk-fulfillment-claim` and
-`pk-fulfillment-replace`, replace `Access-Control-Allow-Origin: *` with the
-configured `allowed_origins` echo when the request `Origin` matches (plus
-`Vary: Origin`). Same for `pk-patreon-link` when `client === "web"`. Keep
-`OPTIONS` preflight working.
+For `pk-fulfillment-claim` and `pk-fulfillment-replace`, replace
+`Access-Control-Allow-Origin: *` with the configured `allowed_origins` echo
+when the request `Origin` matches (plus `Vary: Origin`). Keep `OPTIONS`
+preflight working. No credentials or Authorization header are sent, so do not
+enable `Access-Control-Allow-Credentials`.
 
-## 4. Redeem path (requires the model decision)
+## 4. Redeem path
 
 `pk_redeem_key` currently inserts a `license` entitlement. For keys with
 `fulfillment_record_id` set, redemption must:
 
-1. Validate and lock the key as today (assigned account, plan, single use, expiry).
-2. Mark the matching `pk_fulfillment_keys` row `redeemed` with `redeemed_at`,
-   and update the `pk_fulfillment_records` row (`state = 'redeemed'` when no
-   device codes remain claimable).
-3. Bind access to the **Patreon source** so later webhook/refresh lifecycle
+1. Validate and lock the key as today (single use, expiry, status). These keys
+   have `assigned_account = NULL`, so the redeeming account becomes the owner.
+2. Mark the matching `pk_fulfillment_keys` row `redeemed` with `redeemed_at`.
+3. Set the `pk_fulfillment_records` row `account_id` to the redeeming account
+   and `state = 'redeemed'` when no device codes remain unused or claimable.
+4. Bind access to the **Patreon source** so later webhook/refresh lifecycle
    events keep, upgrade or end it (no stacked permanent license grant). A code
    must not bypass ongoing Patreon eligibility.
-4. Extra device codes redeem the same way: each one activates a device for the
-   same account and plan and only redeems once.
-5. Never change manually issued keys, admin grants or already redeemed access.
-
-This is the main item Dylan must approve before implementation.
+5. Extra device codes redeem the same way: each code activates one device for
+   the same account and plan and redeems only once.
+6. Never change manually issued keys, admin grants or already redeemed access.
 
 ## 5. Tests to add in OpenTune
 
-- Claim before link, link before purchase, missed webhook claim-time recovery.
-- All five tiers map; free/unknown/wrong campaign/pending/declined/synthetic do
-  not issue.
-- Duplicate webhook, duplicate claim, concurrent claim (multi-tab), retry after
-  lost HTTP response: no extra code or grant beyond the plan allowance.
-- Extra device codes: a plan with max_keys > 1 issues one code per slot, each
-  with max_redemptions = 1 and assigned_account set; a plan with max_keys = 1
-  refuses a second code; a claim beyond max_keys returns ALREADY_ISSUED.
-- Replace vs redeem race: exactly one winner; old key dead if replaced; access
-  kept if redeemed; replacement rate limits.
-- Wrong account claim/redeem/relink denied; account conflict not bypassable.
-- Renewal without new key; upgrade/downgrade; cancel/paid-through/rejoin;
-  independent admin/manual grants untouched.
+- Verified purchase issues one temporary key; free/follow, unverified, declined,
+  cancelled, unknown tier and wrong campaign issue none.
+- Temp key digest stored; plaintext never stored or logged; return link uses the
+  fragment and contains no activation code.
+- Expired key, revoked/replaced key, random key, malformed key: refused with the
+  right error code. Repeated claim works only up to `max_keys`; a plan with
+  `max_keys = 1` refuses a second code.
+- Concurrent claim with the same temp key never issues two codes for the same
+  slot. Retry with the same idempotency key does not create extra codes.
+- Replace vs redeem race: exactly one winner; old code dead if replaced; access
+  kept if redeemed; the new code has the same slot and plan.
+- First redeem binds the account; a second account cannot redeem the same code.
+- Extra device codes each redeem once for the same plan; renewal issues no new
+  code.
 - RLS and role checks: anon/authenticated cannot read `pk_private` tables
-  (including the new one); web redirect rejects unapproved origins.
+  (including `pk_purchase_temp_keys`); web origin allowlist rejected if not
+  listed.

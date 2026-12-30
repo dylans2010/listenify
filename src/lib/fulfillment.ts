@@ -1,36 +1,13 @@
 import { backendConfigured, config } from './config'
-import type { PortalSession } from './auth'
 
 /**
- * Contract for the Website ⇄ PaidKit fulfillment API.
- * See handoff/backend/README.md in this repository for the backend patch that
- * implements these routes. All authorization and eligibility checks are done
- * on the server; the website only displays what the server returns.
+ * Contract for the Website ⇄ PaidKit fulfillment API (temporary-key flow).
+ * See handoff/backend/README.md in this repository for the backend patch.
+ *
+ * The portal does not use Auth0. After a purchase, the buyer gets a link with a
+ * short-lived temporary key. The portal sends that key to the backend and gets
+ * the activation code back. All checks happen on the server.
  */
-
-export type FulfillmentState =
-  | 'awaiting_link'
-  | 'awaiting_verification'
-  | 'eligible'
-  | 'issued'
-  | 'redeemed'
-  | 'ineligible'
-  | 'retryable_error'
-  | 'terminal_error'
-  | 'superseded'
-
-export type PatreonStatus =
-  | 'not_connected'
-  | 'active'
-  | 'pending_verification'
-  | 'stale'
-  | 'no_membership'
-  | 'free_member'
-  | 'cancelled'
-  | 'declined'
-  | 'unknown_tier'
-  | 'reauthorization_required'
-  | 'error'
 
 export interface PlanInfo {
   id: string
@@ -40,81 +17,18 @@ export interface PlanInfo {
   interval: string | null
 }
 
-export type FulfillmentKeyState = 'unused' | 'redeemed' | 'revoked'
-
-export interface FulfillmentKeyInfo {
-  /** Opaque reference used to replace this unused code. Never the code itself. */
-  id: string
-  /** Device slot number, starting at 1. */
-  slot: number
-  masked_key: string
-  state: FulfillmentKeyState
-  issued_at: string
-  redeemed_at: string | null
-}
-
-export interface FulfillmentInfo {
-  state: FulfillmentState
-  record_id: string | null
-  /** True when the next code (first or extra device code) can be claimed now. */
-  can_claim: boolean
-  /** True when the plan allows more device codes than have been issued. */
-  can_claim_more: boolean
-  can_replace: boolean
-  /** Total codes this plan allows per membership (1 = only the primary code). */
-  max_keys: number
-  issued_count: number
-  remaining_claims: number
-  /** Issued device codes, newest first. Never contains a plaintext code. */
-  keys: FulfillmentKeyInfo[]
-  issued_at: string | null
-  redeemed_at: string | null
-  replaced_count: number
-  masked_key: string | null
-  plan: PlanInfo | null
-  reason_code: string | null
-}
-
-export interface EntitlementInfo {
-  plan_id: string
-  plan_name: string
-  source: 'license' | 'admin_grant' | 'promotion' | 'migration' | 'patreon' | string
-  active: boolean
-  expires_at: string | null
-  is_lifetime: boolean
-  revoked_at: string | null
-}
-
-export interface FulfillmentStatus {
-  ok: true
-  server_time: string
-  account: { id: string }
-  patreon: {
-    connected: boolean
-    status: PatreonStatus
-    linked_at: string | null
-    last_verified_at: string | null
-    creator_url: string | null
-  }
-  membership: {
-    plan: PlanInfo | null
-    patron_status: string | null
-    verified_at: string | null
-  } | null
-  fulfillment: FulfillmentInfo
-  entitlements: EntitlementInfo[]
-}
-
 export interface ClaimResult {
   ok: true
   code: string
   key_id: string
   slot: number
   max_keys: number
+  remaining_claims: number
   masked_key: string
   plan: PlanInfo
   issued_at: string
   record_id: string
+  temp_key_expires_at: string | null
 }
 
 export class FulfillmentError extends Error {
@@ -129,29 +43,19 @@ export class FulfillmentError extends Error {
 
 export interface FulfillmentClient {
   readonly mock: boolean
-  getStatus(session: PortalSession): Promise<FulfillmentStatus>
-  claimCode(session: PortalSession, idempotencyKey: string): Promise<ClaimResult>
-  replaceCode(session: PortalSession, keyId: string, idempotencyKey: string): Promise<ClaimResult>
-  startPatreonConnect(
-    session: PortalSession,
-  ): Promise<{ authorize_url?: string; completed?: boolean }>
-  refreshMembership(session: PortalSession): Promise<FulfillmentStatus>
-  disconnectPatreon(session: PortalSession): Promise<FulfillmentStatus>
+  claimCode(tempKey: string, idempotencyKey: string): Promise<ClaimResult>
+  replaceCode(tempKey: string, keyId: string, idempotencyKey: string): Promise<ClaimResult>
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
-  AUTHENTICATION_REQUIRED: 'Your session has expired. Sign in again to continue.',
   NOT_CONFIGURED: 'Purchase code claiming is not available on this site yet.',
-  NOT_LINKED: 'Connect your Patreon account first.',
-  PATREON_NOT_CONFIGURED: 'Patreon linking is not available right now. Try again later.',
-  PATREON_ALREADY_LINKED: 'This Listenify account is already linked to a Patreon account.',
   RATE_LIMITED: 'Too many attempts. Wait a few minutes and try again.',
-  MEMBERSHIP_UNVERIFIED: 'We could not verify an active paid membership yet.',
-  ALREADY_ISSUED: 'A code was already issued for this membership.',
-  ALREADY_REDEEMED: 'This membership is already active. No new code is needed.',
-  NO_ELIGIBLE_PLAN: 'No paid plan was found for this membership.',
-  UNKNOWN_TIER: 'This Patreon tier is not mapped to a Listenify plan.',
-  ACCOUNT_CONFLICT: 'This Patreon membership is linked to a different Listenify account.',
+  INVALID_TEMP_KEY: 'This purchase link is not valid. Open the link from your purchase confirmation again.',
+  TEMP_KEY_EXPIRED: 'This purchase link has expired. Open a fresh link from your purchase confirmation or contact support.',
+  TEMP_KEY_USED: 'This purchase link was already used. For safety, an activation code is shown only once.',
+  ALREADY_ISSUED: 'All activation codes for this purchase were already issued.',
+  ALREADY_REDEEMED: 'This activation code was already redeemed and cannot be replaced.',
+  NO_ELIGIBLE_PLAN: 'No paid plan was found for this purchase.',
   INVALID_REQUEST: 'That request could not be processed. Reload the page and try again.',
 }
 
@@ -163,41 +67,38 @@ export function messageForError(error: unknown): string {
   return 'Something went wrong. Try again.'
 }
 
-interface FunctionOptions {
-  idempotencyKey?: string
-}
-
 async function callFunction<T>(
   name: string,
   body: Record<string, unknown>,
-  session: PortalSession,
-  options: FunctionOptions = {},
+  idempotencyKey: string,
 ): Promise<T> {
   if (!backendConfigured()) {
     throw new FulfillmentError('NOT_CONFIGURED', ERROR_MESSAGES.NOT_CONFIGURED, 0)
   }
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    apikey: config.supabaseAnonKey,
-    Authorization: `Bearer ${session.idToken}`,
-  }
-  if (options.idempotencyKey) headers['x-idempotency-key'] = options.idempotencyKey
   let response: Response
   try {
     response = await fetch(`${config.supabaseUrl}/functions/v1/${name}`, {
       method: 'POST',
-      headers,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: config.supabaseAnonKey,
+        'x-idempotency-key': idempotencyKey,
+      },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(20000),
     })
   } catch {
-    throw new FulfillmentError('TEMPORARILY_UNAVAILABLE', 'The service is unreachable. Check your connection and try again.', 0)
+    throw new FulfillmentError(
+      'TEMPORARILY_UNAVAILABLE',
+      'The service is unreachable. Check your connection and try again.',
+      0,
+    )
   }
   const payload = (await response.json().catch(() => null)) as
     | (T & { ok?: boolean; error?: { code?: string; message?: string } })
     | null
   if (!response.ok || !payload) {
-    const code = payload?.error?.code ?? (response.status === 401 ? 'AUTHENTICATION_REQUIRED' : 'TEMPORARILY_UNAVAILABLE')
+    const code = payload?.error?.code ?? 'TEMPORARILY_UNAVAILABLE'
     const message =
       ERROR_MESSAGES[code] ??
       payload?.error?.message ??
@@ -212,46 +113,16 @@ async function callFunction<T>(
 export const liveClient: FulfillmentClient = {
   mock: false,
 
-  getStatus(session) {
-    return callFunction<FulfillmentStatus>('pk-fulfillment-status', {}, session)
+  claimCode(tempKey, idempotencyKey) {
+    return callFunction<ClaimResult>('pk-fulfillment-claim', { temp_key: tempKey }, idempotencyKey)
   },
 
-  claimCode(session, idempotencyKey) {
-    return callFunction<ClaimResult>('pk-fulfillment-claim', {}, session, { idempotencyKey })
-  },
-
-  replaceCode(session, keyId, idempotencyKey) {
+  replaceCode(tempKey, keyId, idempotencyKey) {
     return callFunction<ClaimResult>(
       'pk-fulfillment-replace',
-      { confirm: 'replace_unused_code', key_id: keyId },
-      session,
-      { idempotencyKey },
+      { temp_key: tempKey, confirm: 'replace_unused_code', key_id: keyId },
+      idempotencyKey,
     )
-  },
-
-  async startPatreonConnect(session) {
-    const result = await callFunction<{ ok: true; authorize_url?: string }>(
-      'pk-patreon-link',
-      {
-        action: 'connect',
-        // Web continuation is validated against an allowlist by the backend.
-        client: 'web',
-        return_origin: window.location.origin,
-        return_path: '/purchase-code/',
-      },
-      session,
-    )
-    return { authorize_url: result.authorize_url }
-  },
-
-  async refreshMembership(session) {
-    await callFunction<{ ok: true }>('pk-patreon-link', { action: 'refresh' }, session)
-    return liveClient.getStatus(session)
-  },
-
-  async disconnectPatreon(session) {
-    await callFunction<{ ok: true }>('pk-patreon-link', { action: 'disconnect' }, session)
-    return liveClient.getStatus(session)
   },
 }
 
@@ -288,4 +159,25 @@ export function formatDate(value: string | null): string {
     hour: 'numeric',
     minute: '2-digit',
   })
+}
+
+/**
+ * Read the temporary key from the purchase return link. The fragment is
+ * preferred so the key never reaches server logs. The key is removed from the
+ * address bar right away.
+ */
+export function takeTempKeyFromUrl(): string {
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+  const queryParams = new URLSearchParams(window.location.search)
+  const key = (hashParams.get('temp_key') ?? queryParams.get('temp_key') ?? '').trim()
+
+  hashParams.delete('temp_key')
+  queryParams.delete('temp_key')
+  const hash = hashParams.toString()
+  const query = queryParams.toString()
+  const clean = `${window.location.pathname}${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`
+  if (window.location.hash || window.location.search) {
+    window.history.replaceState({}, document.title, clean)
+  }
+  return key
 }

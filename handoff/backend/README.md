@@ -1,166 +1,132 @@
-# Phase 4.1 — Automated fulfillment: backend handoff (website side)
+# Purchase-code portal: backend handoff (temporary-key flow)
 
-The Listenify website now has a working **/purchase-code** portal. It signs in with
-Auth0 (PKCE), calls the PaidKit Edge Functions and renders every state described
-in the Phase 4.1 brief. This folder is the exact backend patch the website needs
-from the OpenTune / PaidKit repository (read-only from this workspace).
+The Listenify website has a **/purchase-code/** portal. It does **not** use
+Auth0 or a Listenify sign-in. After a Patreon purchase, the buyer opens a link
+with a short-lived temporary key. The portal sends that key to the backend and
+shows the activation code together with the Redeem Code steps.
 
-Nothing here has been applied to ListenifyPro. Do not deploy without Dylan's
-review and approval.
+This folder is the backend patch the website needs from the OpenTune / PaidKit
+repository (read-only from this workspace). Nothing here has been applied to
+ListenifyPro. Do not deploy without Dylan's review and approval.
 
 ## Audited baseline (OpenTune `main` at handoff time)
 
-| Item | State found |
-|---|---|
-| Account auth | Auth0 ID token. `verifyAuth0User` in `_shared/server.ts` verifies JWKS, issuer and audience and uses the immutable `sub` as `account_id`. |
-| CORS | `_shared/paidkit.ts` sends `Access-Control-Allow-Origin: *` and allows `authorization, apikey, content-type, x-idempotency-key, x-request-id`. Good enough for a token-bearing browser call; see hardening note. |
-| Patreon link | `pk-patreon-link` supports `status`, `connect`, `refresh`, `disconnect`. `connect` returns `authorize_url` and always ends at `listenify://patreon/complete` (`pk-patreon-callback`). No web return. |
-| Patreon grant | `reconcilePatreonLink` calls `pk_apply_patreon_entitlement` as soon as a linked member verifies. **Linking grants a Patreon entitlement without any key.** |
-| Webhook | `pk-patreon-webhook` verifies HMAC-MD5, dedupes in `pk_patreon_webhook_events`, re-fetches the Patreon API and reconciles. Unlinked users are ignored (`unlinked_user`). |
-| Keys | `pk_license_keys` stores HMAC-SHA256 digests (`PK_KEY_PEPPER`) plus `masked_key`. `pk-redeem-key` → `pk_redeem_key` RPC. `pk_user_entitlements.source` allows `license`, `admin_grant`, `promotion`, `migration` — and `patreon` after migration `20261230020000`. |
-| Fulfillment | No fulfillment record, no claim/replace endpoint, no web OAuth continuation. |
+- Keys live in `pk_private.pk_license_keys`. Only HMAC-SHA256 digests
+  (`PK_KEY_PEPPER`) and `masked_key` are stored.
+- Redemption is `pk-redeem-key` → `pk_redeem_key`. It already allows a key with
+  `assigned_account = null`: the redeeming account gets the entitlement.
+- Patreon purchase state is verified by `pk-patreon-webhook` and the existing
+  Patreon helpers. `pk_redeem_key` currently inserts a `license` entitlement
+  for any key.
+- There is no temporary purchase key table, no claim/replace endpoint, and no
+  purchase return link yet.
 
-### Critical contract decision needed before deploying
+## Temporary key flow (proposed)
 
-Today: **link + verified membership = paid access immediately.** The campaign
-brief wants the account-required activation-code journey. The website is built
-for this model:
+1. Patreon confirms a paid purchase (webhook or verification).
+2. Backend creates a random temporary key (at least 32 bytes, base64url). It
+   stores only `HMAC-SHA256(PK_KEY_PEPPER, "temp:" + key)` and creates or finds
+   the fulfillment record and plan.
+3. Backend gives the buyer the link in the purchase confirmation (email or
+   purchase page; Patreon does not redirect to third-party sites by default):
 
-1. Link + verified paid membership makes a membership **claimable** (no
-   entitlement yet for new memberships).
-2. `pk-fulfillment-claim` issues one account-bound, single-use activation key.
-3. The user redeems the key in the app. Redemption records the Patreon source
-   and activates access; later Patreon webhooks keep that same source alive
-   (upgrade, downgrade, cancel, rejoin).
-4. Existing link-granted members are **grandfathered** (flag
-   `patreon_key_required_for_new_links` or equivalent) until a migration
-   decision is made. Independent admin/key grants are never touched.
+   ```
+   https://dylans2010.github.io/listenify/purchase-code/#temp_key=<temporary-key>
+   ```
 
-Dylan must approve this model (or a compatible one) before any backend change
-ships. Until then the website live flow stays disabled because the endpoints do
-not exist.
+   Use the fragment (`#`) so the key does not reach server logs or referrers.
+4. The portal reads the key, removes it from the URL at once, and posts it to
+   `pk-fulfillment-claim`.
+5. The function checks the key digest, expiry, rate limit and plan allowance.
+   It issues one plan-bound, single-use activation code. `assigned_account`
+   stays `NULL`; the first Listenify account that redeems the code in the app
+   binds it.
+6. The portal shows the code and the Redeem Code steps. The user may claim
+   extra device codes for the same purchase up to the plan's `max_keys` while
+   the temporary key is valid. Replace works per unused code.
 
-## What the website already sends
+Proposed defaults (editable, confirm before deploy): Plus 1, Pro 2, Premium 3,
+Unlimited 4, One 5 codes per purchase. Keep the temporary key valid for 30
+minutes and revoke older keys when a new one is issued for the same purchase.
+
+## Website requests
 
 All calls: `POST {SUPABASE_URL}/functions/v1/{name}`, headers `apikey:
-<anon>`, `Authorization: Bearer <Auth0 ID token>`, `Content-Type:
-application/json`.
+<anon>`, `Content-Type: application/json`, `x-idempotency-key: <random>`.
+No `Authorization` header is needed.
 
 | Function | Body | Notes |
 |---|---|---|
-| `pk-fulfillment-status` | `{}` | Returns status (shape below). |
-| `pk-fulfillment-claim` | `{}` + `x-idempotency-key` | Issues the next device code (primary or extra) up to the plan's `max_keys`. One-time plaintext code in response. |
-| `pk-fulfillment-replace` | `{ "confirm": "replace_unused_code", "key_id": "<opaque id>" }` + `x-idempotency-key` | Revokes that unused code, issues a new one for the same device slot. |
-| `pk-patreon-link` | `{ "action": "connect", "client": "web", "return_origin": "<origin>", "return_path": "/purchase-code/" }` | Existing function; needs the web continuation. |
-| `pk-patreon-link` | `{ "action": "refresh" }` / `{ "action": "disconnect" }` | Already exists. |
+| `pk-fulfillment-claim` | `{ "temp_key": "<temporary key>" }` | Issues the next device code (primary or extra) up to `max_keys`. Plaintext code in response only. |
+| `pk-fulfillment-replace` | `{ "temp_key": "<temporary key>", "confirm": "replace_unused_code", "key_id": "<opaque id>" }` | Revokes that unused code and issues a new one for the same device slot. |
 
-`pk-fulfillment-status` response shape (implemented in
-`src/lib/fulfillment.ts`):
+Response shape (implemented in `src/lib/fulfillment.ts`):
 
 ```json
 {
   "ok": true,
-  "server_time": "2026-12-30T12:00:00.000Z",
-  "account": { "id": "auth0|..." },
-  "patreon": {
-    "connected": true,
-    "status": "active | not_connected | pending_verification | stale | no_membership | free_member | cancelled | declined | unknown_tier | reauthorization_required | error",
-    "linked_at": "...", "last_verified_at": "...",
-    "creator_url": "https://www.patreon.com/c/buy_listenify"
-  },
-  "membership": {
-    "plan": { "id": "premium", "name": "Listenify Premium", "price_cents": 599, "currency": "USD", "interval": "month" },
-    "patron_status": "active_patron", "verified_at": "..."
-  },
-  "fulfillment": {
-    "state": "awaiting_link | awaiting_verification | eligible | issued | redeemed | ineligible | retryable_error | terminal_error | superseded",
-    "record_id": "uuid|null", "can_claim": true, "can_claim_more": false, "can_replace": false,
-    "max_keys": 3, "issued_count": 0, "remaining_claims": 3,
-    "keys": [
-      { "id": "uuid", "slot": 1, "masked_key": "LSTN-PREMIUM-••••-AB12", "state": "unused | redeemed | revoked", "issued_at": "...", "redeemed_at": null }
-    ],
-    "issued_at": null, "redeemed_at": null, "replaced_count": 0,
-    "masked_key": null, "plan": null, "reason_code": null
-  },
-  "entitlements": [
-    { "plan_id": "plus", "plan_name": "Listenify Plus", "source": "admin_grant", "active": true, "expires_at": null, "is_lifetime": true, "revoked_at": null }
-  ]
+  "code": "LSTN-PREMIUM-XXXX-XXXX-XXXX-XXXX",
+  "key_id": "uuid",
+  "slot": 1,
+  "max_keys": 3,
+  "remaining_claims": 2,
+  "masked_key": "LSTN-PREMIUM-••••-AB12",
+  "plan": { "id": "premium", "name": "Listenify Premium", "price_cents": 599, "currency": "USD", "interval": "month" },
+  "issued_at": "2026-12-30T12:00:00.000Z",
+  "record_id": "uuid",
+  "temp_key_expires_at": "2026-12-30T12:30:00.000Z"
 }
 ```
 
-Claim/replace success: `{ ok: true, code, key_id, slot, max_keys, masked_key, plan,
-issued_at, record_id }`. The plaintext `code` is the only value never stored.
 Errors: `{ ok: false, error: { code, message } }` with codes already mapped on
-the website: `AUTHENTICATION_REQUIRED`, `PATREON_NOT_CONFIGURED`,
-`PATREON_ALREADY_LINKED`, `NOT_LINKED`, `RATE_LIMITED`,
-`MEMBERSHIP_UNVERIFIED`, `ALREADY_ISSUED`, `ALREADY_REDEEMED`,
-`NO_ELIGIBLE_PLAN`, `UNKNOWN_TIER`, `ACCOUNT_CONFLICT`.
+the website: `INVALID_TEMP_KEY`, `TEMP_KEY_EXPIRED`, `TEMP_KEY_USED`,
+`RATE_LIMITED`, `ALREADY_ISSUED`, `ALREADY_REDEEMED`, `NO_ELIGIBLE_PLAN`,
+`INVALID_REQUEST`.
 
-## Code and device model
+## Security rules
 
-- Every code is bound to the claiming Listenify account (`assigned_account`),
-  bound to the plan the membership is mapped to (`plan_id`, plan token in the
-  key prefix), and has `max_redemptions = 1`. One account cannot redeem
-  another account's code, and one code cannot be reused.
-- The plan's `metadata.fulfillment.max_keys` sets how many codes a membership
-  may claim in total. `1` means only the primary code. Higher values add extra
-  device codes. Proposed seed defaults in the migration: Plus 1, Pro 2,
-  Premium 3, Unlimited 4, One 5. These are editable by an admin and should be
-  confirmed before deploy.
-- Each issued code gets a device slot (1..max_keys) recorded in
-  `pk_private.pk_fulfillment_keys`. The portal lists masked codes per device and
-  lets the user claim the next device code while `remaining_claims > 0`.
-- Replace works per unused code (`key_id`), keeps the same slot, and never
-  revokes a code that was already redeemed.
-- On plan upgrade/downgrade, existing codes stay bound to the account; the
-  Patreon-supported plan tier decides access. If a plan lowers `max_keys`
-  below already issued codes, existing redeemed codes keep working and no new
-  codes are issued until usage drops below the new limit.
-- A single Patreon membership still has one fulfillment episode per campaign,
-  Patreon user and account. Monthly renewals never issue new codes.
+- Never store the plaintext temporary key. Store only its domain-separated HMAC
+  digest. Never log it or the activation code.
+- Keep the temporary key out of server logs: it travels in the URL fragment.
+  The portal also accepts `?temp_key=` for compatibility and strips it at once.
+- Rate limit claim and replace by IP and by temporary-key digest.
+- Restrict CORS to the approved portal origin instead of `*`.
+- A code redeems once. Replace refuses a code that was already redeemed.
+- Activation codes stay in portal memory only. Never storage, cookies or logs.
+- Require Dylan's approval for the entitlement model change: today a verified
+  Patreon link grants access directly. The proposed model issues access after
+  code redemption and keeps the Patreon source alive on later webhooks; existing
+  link-granted members stay grandfathered.
 
 ## Patch contents in this folder
 
 - `migrations/20261230060000_paidkit_fulfillment.sql` — additive migration:
-  fulfillment records, per-device code table, plan `max_keys` defaults, web
-  return allowlist config, atomic claim/replace RPCs, a Patreon-bound key marker,
+  fulfillment records, per-device codes, `pk_purchase_temp_keys`, plan
+  `max_keys` defaults, the temp-key issue RPC, atomic claim and replace RPCs,
   and notes for fulfillment-aware redemption.
-- `functions/pk-fulfillment-status/index.ts`
-- `functions/pk-fulfillment-claim/index.ts`
-- `functions/pk-fulfillment-replace/index.ts`
-- `patches/shared-patreon-web.md` — read-only verification helper, web OAuth
-  continuation in `pk-patreon-link` / `pk-patreon-callback`, CORS allowlist,
-  entitlement-model change in `reconcilePatreonLink`, redemption notes and the
-  test list.
+- `functions/pk-fulfillment-claim/index.ts` — temporary-key claim endpoint.
+- `functions/pk-fulfillment-replace/index.ts` — temporary-key replace endpoint.
+- `patches/shared-patreon-web.md` — temp-key issuer in the Patreon path, CORS,
+  redemption changes and the test list.
 
-These files are written for review. They have **not** been compiled or run
-against Deno or ListenifyPro from this workspace. The authorized OpenTune agent
-must review, adapt to current `main`, test with Deno and SQL tests, and deploy
-with approval.
-
-## Hardening notes
-
-- Restrict CORS to the approved portal origin for the fulfillment functions
-  instead of `*` (CORS is not authorization, but it narrows exposure).
-- Keep plaintext keys out of logs, analytics and third-party capture on the
-  portal. The website keeps a code only in memory and clears it on sign-out,
-  account switch, tab hide and page unload.
-- Rate limit status/claim/replace per account and IP (`pk_check_rate_limit`).
-- Verify the previously exposed Patreon client credentials are retired before
-  production rollout.
+These files are written for review. They have not been compiled or run against
+Deno or ListenifyPro from this workspace. The authorized OpenTune agent must
+review, adapt to current `main`, test with Deno and SQL tests, and deploy with
+approval.
 
 ## Rollout order (proposed, needs approval)
 
-1. Review and approve the entitlement model decision.
-2. Apply additive migration + deploy new functions (backward compatible).
-3. Register the portal origin in the allowlist config and Auth0 callback URLs;
-   set public website env vars (see `.env.example` in the website root).
-4. Enable the paid flag for approved test accounts only; run the real
-   end-to-end acceptance with an approved test member.
-5. Production activation only after explicit approval.
+1. Review and approve the entitlement model and `max_keys` values.
+2. Apply the additive migration and deploy the claim/replace functions.
+3. Add the temporary-key issuer to the verified purchase path and send the
+   return link with `#temp_key=...`.
+4. Register the portal origin in `fulfillment_web_config` and set public website
+   env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`).
+5. Test with an approved test purchase: open link, see code once, redeem in
+   app, claim an extra device code, replace an unused code, expired/used key.
 
 ## Rollback
 
-Disable the fulfillment endpoints/flag without deleting records. Existing key
-redemption (`pk-redeem-key`) and manual admin key generation keep working.
-Redeemed access is not revoked by disabling the claim path.
+Disable the temp-key issuer without deleting records. Existing key redemption
+(`pk-redeem-key`) and manual admin key generation keep working. Redeemed access
+is not revoked by disabling the claim path.

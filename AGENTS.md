@@ -6,8 +6,8 @@ Management app.
 
 ## Ownership
 
-- **This repo (`listenify`)**: public site, claim portal UI, Auth0 PKCE web
-  sign-in, public config, build output in `docs/` for GitHub Pages.
+- **This repo (`listenify`)**: public site, claim portal UI, temporary-key
+  exchange, public config, build output in `docs/` for GitHub Pages.
 - **OpenTune / Listenify repo**: PaidKit schema, Edge Functions, Auth0
   verification, activation keys and Patreon integration. Treat it as read-only
   unless the task expressly allows changes there.
@@ -20,16 +20,19 @@ Management app.
 
 - Route is `/purchase-code/`; static output is `docs/purchase-code/index.html`
   with `../assets/` paths (see `scripts/postbuild.mjs`).
-- Sign-in uses Auth0 Authorization Code + PKCE through the public SPA client.
-  Only public config values belong in `.env` / Vite env.
+- The portal does not use Auth0 or a Listenify sign-in. After purchase, the
+  buyer opens a link with a short-lived temporary key in the fragment
+  (`#temp_key=...`; query `?temp_key=...` is also accepted). The portal removes
+  the key from the URL at once and keeps it in memory only.
+- Only public config values belong in `.env` / Vite env.
 - Never put a service-role key, Patreon secret, `PK_KEY_PEPPER`, signing key or
   webhook secret in this repo, build, links or logs.
 - Activation codes stay in React memory only. Never write them to storage,
-  cookies, URLs, analytics or logs. Clear on sign-out, account switch, tab hide.
-- Codes are per account, per plan, one redemption each. Extra device codes come
-  from the plan allowance returned by the backend (`max_keys`, `remaining_claims`,
-  `keys`). Do not invent allowances in the UI; replace takes a `key_id` of an
-  unused code only.
+  cookies, URLs, analytics or logs. Clear on page unload or refresh.
+- Codes are per plan, one redemption each. The first Listenify account that
+  redeems the code binds it. Extra device codes come from the plan allowance
+  returned by the backend (`max_keys`, `remaining_claims`). Replace takes a
+  `key_id` of an unused code only.
 - Server is the authority for eligibility and issuance. The UI only shows server
   state; never fake success or show demo codes in production.
 - Preview mock mode is dev-only: gated by `import.meta.env.DEV` and
