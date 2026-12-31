@@ -1,95 +1,45 @@
-import { asset, IOS_DOWNLOAD_URL, VERSION } from '../assets'
+import { asset } from '../assets'
+import Symbol from './Symbol'
 
 export default function Hero() {
   return (
-    <section className="hero" id="top">
-      <div className="hero-glow" aria-hidden="true"></div>
-      <div className="wrap hero-grid">
+    <section className="hero" id="top" tabIndex={-1} aria-labelledby="hero-title">
+      <picture className="hero-image">
+        <source media="(max-width: 700px)" srcSet={asset('night-ferry-small.webp')} />
+        <img src={asset('night-ferry.webp')} alt="" width={1440} height={960} fetchPriority="high" />
+      </picture>
+      <div className="wrap hero-layout">
         <div className="hero-copy">
-          <span className="eyebrow">
-            <span className="pulse-dot"></span>
-            iPhone, iPad &amp; Mac · Version {VERSION}
-          </span>
-          <h1>
-            Music.
-            <br />
-            <span className="accent-text">Without limits.</span>
-          </h1>
-          <p className="lede">
-            Listenify plays your library, finds what you meant to search for, and keeps the music
-            going. It runs on your device, respects your privacy, and stays out of your way.
-          </p>
+          <h1 id="hero-title">Your music.<br /> In your hands.</h1>
+          <p className="hero-lede">A local music player for iPhone, iPad and Mac. Bring your library, search on-device, and let AutoMix keep the music moving.</p>
           <div className="hero-actions">
-            <a className="btn btn-primary" href={IOS_DOWNLOAD_URL} download rel="noopener">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16"
-                />
-              </svg>
-              Download for iPhone
-            </a>
-            <a className="btn btn-ghost" href="#download">
-              Download for Mac
-            </a>
+            <a className="btn btn-primary" href="#download"><Symbol name="down" /> Download Listenify</a>
+            <a className="text-link" href="#features">Explore features <Symbol name="arrow" size={17} /></a>
           </div>
-          <ul className="hero-points">
-            <li>On-device search and intelligence</li>
-            <li>No account needed for your library</li>
-            <li>Bring your own music files</li>
-          </ul>
         </div>
-
-        <div className="hero-art" aria-hidden="true">
-          <div className="orb orb-one"></div>
-          <div className="orb orb-two"></div>
-          <div className="glass-player">
-            <div className="gp-top">
-              <span className="gp-label">Now Playing</span>
-              <span className="gp-source">Listenify</span>
+        <figure className="hero-preview">
+          <div className="player" aria-hidden="true">
+            <div className="player-header">
+              <img src={asset('mark.webp')} alt="" width={19} height={19} />
+              <span>Now Playing</span>
+              <Symbol name="lyrics" size={16} />
             </div>
-            <div className="gp-art">
-              <img src={asset('icon-dark.png')} alt="" width={220} height={220} />
-              <div className="gp-wave">
-                {Array.from({ length: 12 }).map((_, index) => (
-                  <span key={index}></span>
-                ))}
-              </div>
+            <img className="player-cover" src={asset('night-ferry-small.webp')} alt="" width={720} height={480} />
+            <div className="player-track">
+              <div><strong>Night Ferry</strong><small>Static Harbour</small></div>
+              <span className="player-play"><Symbol name="play" size={22} /></span>
             </div>
-            <div className="gp-meta">
-              <span className="gp-line"></span>
-              <span className="gp-sub"></span>
-            </div>
-            <div className="gp-progress">
-              <span></span>
-            </div>
-            <div className="gp-controls">
-              <svg viewBox="0 0 24 24" width="22" height="22">
-                <path fill="currentColor" d="M6 5h2v14H6zM18 5v14l-9-7z" />
-              </svg>
-              <span className="gp-play">
-                <svg viewBox="0 0 24 24" width="26" height="26">
-                  <path fill="currentColor" d="M8 5v14l11-7z" />
-                </svg>
-              </span>
-              <svg viewBox="0 0 24 24" width="22" height="22">
-                <path fill="currentColor" d="M16 5h2v14h-2zM6 5v14l9-7z" />
-              </svg>
-            </div>
+            <div className="player-progress"><span>1:42</span><i /><span>3:51</span></div>
           </div>
-          <div className="float-chip chip-automix">
-            <span className="chip-dot"></span> AutoMix
-          </div>
-          <div className="float-chip chip-dj">
-            <span className="chip-dot alt"></span> DJ
-          </div>
-          <div className="float-chip chip-lyrics">Lyrics translated</div>
-        </div>
+          <figcaption>Now Playing concept</figcaption>
+        </figure>
       </div>
+      <nav className="hero-devices" aria-label="Platform installation">
+        <div className="wrap hero-device-links">
+          <a href="#install-ios"><Symbol name="phone" size={19} /> <span>iPhone &amp; iPad</span></a>
+          <a href="#install-mac"><Symbol name="laptop" size={20} /> <span>Mac</span></a>
+        </div>
+      </nav>
     </section>
   )
 }

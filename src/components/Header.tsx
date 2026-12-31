@@ -1,84 +1,48 @@
-import { useEffect, useState } from 'react'
-import { asset, GITHUB_URL } from '../assets'
+import { useRef, useState } from 'react'
 import { PORTAL_HREF } from '../lib/routes'
+import Brand from './Brand'
+import Symbol from './Symbol'
 
 const links = [
-  { href: '#features', label: 'Features' },
-  { href: '#icons', label: 'Icons' },
-  { href: '#privacy', label: 'Privacy' },
-  { href: '#plans', label: 'Plans' },
-  { href: '#download', label: 'Download' },
+  ['features', 'Features'],
+  ['icons', 'App icons'],
+  ['privacy', 'Privacy'],
+  ['plans', 'Plans'],
 ]
 
 export default function Header() {
-  const [scrolled, setScrolled] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [open, setOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+  function follow(id: string) {
+    setOpen(false)
+    document.getElementById(id)?.focus({ preventScroll: true })
+  }
 
   return (
-    <header className={`site-header${scrolled ? ' scrolled' : ''}`}>
+    <header className="site-header" onKeyDown={(event) => {
+      if (event.key === 'Escape' && open) {
+        setOpen(false)
+        toggle.current?.focus()
+      }
+    }}>
       <div className="wrap header-inner">
-        <a className="brand" href="#top" aria-label="Listenify home">
-          <img src={asset('icon-dark.png')} alt="" width={36} height={36} className="brand-icon" />
-          <span className="brand-name">Listenify</span>
-        </a>
-        <nav className="nav" aria-label="Primary">
-          {links.map((link) => (
-            <a key={link.href} href={link.href}>
-              {link.label}
-            </a>
-          ))}
-          <a href={PORTAL_HREF}>Claim code</a>
+        <Brand href="#top" onClick={() => follow('top')} />
+        <button ref={toggle} type="button" className="menu-toggle btn btn-ghost"
+          aria-expanded={open} aria-controls="primary-nav" onClick={() => setOpen(!open)}>
+          <Symbol name={open ? 'close' : 'menu'} size={18} />
+          {open ? 'Close' : 'Menu'}
+        </button>
+        <nav id="primary-nav" className="primary-nav" data-open={open} aria-label="Primary">
+          {links.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => follow(id)}>{label}</a>)}
+          <a className="mobile-claim" href={PORTAL_HREF}>Purchase code</a>
+          <a className="mobile-download btn btn-primary" href="#download" onClick={() => follow('download')}>Download</a>
         </nav>
         <div className="header-actions">
-          <a
-            className="icon-btn"
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Listenify on GitHub"
-          >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"
-              />
-            </svg>
-          </a>
-          <a className="btn btn-small btn-primary" href="#download">
-            Get Listenify
-          </a>
-          <button
-            className="menu-btn"
-            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={menuOpen}
-            aria-controls="mobileNav"
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <span></span>
-            <span></span>
-          </button>
+          <a href={PORTAL_HREF}>Purchase code</a>
+          <a className="btn btn-ghost" href="#download" onClick={() => follow('download')}>Download <Symbol name="down" size={16} /></a>
         </div>
       </div>
-      <nav className={`mobile-nav${menuOpen ? ' open' : ''}`} id="mobileNav" aria-label="Mobile">
-        {links.map((link) => (
-          <a key={link.href} href={link.href} onClick={() => setMenuOpen(false)}>
-            {link.label}
-          </a>
-        ))}
-        <a href={PORTAL_HREF} onClick={() => setMenuOpen(false)}>
-          Claim Purchase Code
-        </a>
-        <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-          GitHub
-        </a>
-      </nav>
     </header>
   )
 }

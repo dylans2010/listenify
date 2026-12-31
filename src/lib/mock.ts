@@ -75,6 +75,11 @@ export const mockClient: FulfillmentClient = {
   mock: true,
 
   async claimCode(): Promise<ClaimResult> {
+    const scenario = new URLSearchParams(window.location.search).get('scenario')
+    if (scenario === 'expired' || scenario === 'used') {
+      const code = scenario === 'expired' ? 'TEMP_KEY_EXPIRED' : 'TEMP_KEY_USED'
+      throw new FulfillmentError(code, 'Preview purchase link rejected.', 400)
+    }
     if (keys.length >= MAX_KEYS) {
       throw new FulfillmentError('ALREADY_ISSUED', 'All activation codes for this purchase were already issued.', 409)
     }

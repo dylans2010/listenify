@@ -1,12 +1,24 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import PurchaseCode from './components/PurchaseCode'
-import { isPortalPath } from './lib/routes'
+import { isPortalPath, takeTempKeyFromUrl } from './lib/routes'
 import './styles.css'
 
-const portal = isPortalPath()
+const root = createRoot(document.getElementById('root')!)
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>{portal ? <PurchaseCode /> : <App />}</StrictMode>,
-)
+if (isPortalPath()) {
+  const tempKey = takeTempKeyFromUrl()
+  let active = true
+  window.addEventListener('pagehide', () => {
+    active = false
+    root.unmount()
+  }, { once: true })
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload()
+  })
+  void import('./components/PurchaseCode').then(({ default: PurchaseCode }) => {
+    if (active) root.render(<StrictMode><PurchaseCode initialTempKey={tempKey} /></StrictMode>)
+  })
+} else {
+  root.render(<StrictMode><App /></StrictMode>)
+}

@@ -37,10 +37,12 @@ missing from the deployed backend.
    purchase page; Patreon does not redirect to third-party sites by default):
 
    ```
-   https://dylans2010.github.io/listenify/purchase-code/#temp_key=<temporary-key>
+   /purchase-code/#temp_key=<temporary-key>
    ```
 
-   Use the fragment (`#`) so the key does not reach server logs or referrers.
+   Resolve this path on the maintainer-approved HTTPS origin. GitHub Pages
+   serves the public entry and instructions. Use the fragment (`#`) so the key
+   does not reach server logs or referrers.
 4. The portal reads the key, removes it from the URL at once, and posts it to
    `pk-fulfillment-claim`.
 5. The function checks the key digest, expiry, rate limit and plan allowance.

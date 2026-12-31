@@ -1,215 +1,93 @@
-import type { ReactNode } from 'react'
+import { useRef, useState } from 'react'
+import { asset } from '../assets'
+import Symbol from './Symbol'
 
-type IconProps = { children: ReactNode }
+const tracks = [
+  { title: 'After the Ridge', artist: 'North Signal', duration: '4:28', cover: 'after-the-ridge.webp' },
+  { title: 'Night Ferry', artist: 'Static Harbour', duration: '3:51', cover: 'night-ferry-small.webp' },
+  { title: 'Low Current', artist: 'Glass Meridian', duration: '5:06' },
+]
 
-function Icon({ children }: IconProps) {
+const moreFeatures = [
+  { title: 'Library and playlists', icon: 'library', text: 'Import audio, video or ZIP files. Build playlists or transfer them by link and review tracks that need a match.' },
+  { title: 'Timed lyrics', icon: 'lyrics', text: 'Follow along when lyrics are available. Tap a line to jump to it, or translate the words as you listen.' },
+  { title: 'Sound controls', icon: 'mix', text: 'Explore equalization, stereo, dynamics and speed controls, plus Listenify DJ, Sing and radio.' },
+  { title: 'Listening history', icon: 'previous', text: 'See your listening history in Rewind and explore library sharing with Listenify Connect.' },
+] as const
+
+function LibraryPreview() {
+  const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const words = query.trim().toLowerCase().split(/\s+/)
+  const results = tracks.filter(({ title, artist }) =>
+    words.every((word) => `${title} ${artist}`.toLowerCase().includes(word)),
+  )
+
   return (
-    <div className="card-icon">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {children}
-      </svg>
+    <div className="library-preview">
+      <label htmlFor="sample-search">Search the sample library</label>
+      <div className="library-field">
+        <Symbol name="search" size={19} />
+        <input id="sample-search" ref={search} name="sample-search" type="search" autoComplete="off"
+          placeholder="Try Night Ferry…" value={query} onChange={(event) => setQuery(event.target.value)} />
+        {query && <button type="button" className="library-clear" onClick={() => {
+          setQuery('')
+          search.current?.focus()
+        }} aria-label="Clear search"><Symbol name="close" size={17} /></button>}
+      </div>
+      <p className="library-count" role="status">{results.length} {results.length === 1 ? 'track' : 'tracks'}</p>
+      {results.length > 0 ? (
+        <ul className="library-tracks" aria-label="Sample tracks">
+          {results.map(({ title, artist, duration, cover }) => (
+            <li key={title}>
+              {cover ? <img src={asset(cover)} alt="" width={42} height={42} loading="lazy" />
+                : <span className="track-placeholder" aria-hidden="true"><Symbol name="library" size={17} /></span>}
+              <span><strong>{title}</strong><small>{artist}</small></span>
+              <span className="track-duration">{duration}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="library-empty">No matches. Try a track title or artist.</p>}
     </div>
   )
 }
 
-type Feature = {
-  title: string
-  body: ReactNode
-  icon: ReactNode
-  wide?: boolean
-}
-
-const features: Feature[] = [
-  {
-    title: 'Search, rebuilt from the ground up',
-    wide: true,
-    icon: (
-      <>
-        <circle cx="11" cy="11" r="7" />
-        <path d="m20 20-3.5-3.5" />
-      </>
-    ),
-    body: (
-      <>
-        <p>
-          A search engine written for Listenify reads what you typed and finds what you meant.
-          Typos are fine. Exact matches come first. Filters like <code>artist:</code>,{' '}
-          <code>year:</code> and <code>is:downloaded</code> narrow the list, and search covers
-          lyrics you already have.
-        </p>
-        <ul className="ticks">
-          <li>Index on your device, so it works offline</li>
-          <li>Learns the results you pick for a search</li>
-          <li>No recommendation shelves in Search</li>
-        </ul>
-      </>
-    ),
-  },
-  {
-    title: 'Listenify DJ',
-    icon: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <circle cx="12" cy="12" r="2.5" />
-        <path d="M12 3v4m0 10v4M3 12h4m10 0h4" />
-      </>
-    ),
-    body: (
-      <p>
-        A session that keeps going. The DJ picks a direction, fills the queue from the catalogue or
-        your library, and can speak between songs. Ask it to Change It Up whenever you want a new
-        turn.
-      </p>
-    ),
-  },
-  {
-    title: 'AutoMix',
-    icon: <path d="M3 12h4l3-7 4 14 3-7h4" />,
-    body: (
-      <p>
-        Songs blend into each other while you hear both. For downloaded songs, AutoMix can skip
-        silence, land on a beat and match loudness. Choose the length, curves and presets, or tune
-        one pair.
-      </p>
-    ),
-  },
-  {
-    title: 'Lyrics that keep up',
-    icon: <path d="M4 6h16M4 11h10M4 16h13M4 21h8" />,
-    body: (
-      <p>
-        Timed lyrics move with the music. Tap a line to seek to it. Translate lyrics into your
-        language, and let Explain Lyrics tell you what a song is about, on your device.
-      </p>
-    ),
-  },
-  {
-    title: 'Sing',
-    icon: (
-      <>
-        <rect x="9" y="3" width="6" height="11" rx="3" />
-        <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
-      </>
-    ),
-    body: (
-      <p>
-        Turn the vocals down or off and sing along. Separation runs on your device, only when you
-        ask. With Sing Camera, record yourself singing with the timed lyrics over the video.
-      </p>
-    ),
-  },
-  {
-    title: 'Listenify Rewind',
-    icon: <path d="M4 20V10m6 10V4m6 16v-7m4 7V8" />,
-    body: (
-      <p>
-        See how you really listen. Every number in Rewind comes from your own plays, so what you
-        see is what happened. Nothing is estimated.
-      </p>
-    ),
-  },
-  {
-    title: 'Listenify Connect',
-    wide: true,
-    icon: (
-      <>
-        <rect x="3" y="5" width="12" height="14" rx="2" />
-        <rect x="17" y="8" width="4" height="8" rx="1" />
-        <path d="M7 15V9" />
-      </>
-    ),
-    body: (
-      <p>
-        Pair your iPhone, iPad and Mac to share your library and settings, and see what is playing
-        on the other device. Music Drop sends a song to someone nearby over your local network.
-      </p>
-    ),
-  },
-  {
-    title: 'Transfer playlists',
-    icon: <path d="M4 8h14m0 0-4-4m4 4-4 4M20 16H6m0 0 4 4m-4-4 4-4" />,
-    body: (
-      <p>
-        Paste a playlist link from Spotify, Apple Music, Deezer, YouTube and more. Listenify finds
-        the songs and brings them over. A song that cannot be matched is reported, never swapped.
-      </p>
-    ),
-  },
-  {
-    title: 'Listenify Audio Experience',
-    icon: (
-      <>
-        <path d="M4 6h16M4 12h16M4 18h16" />
-        <circle cx="9" cy="6" r="2" />
-        <circle cx="15" cy="12" r="2" />
-        <circle cx="7" cy="18" r="2" />
-      </>
-    ),
-    body: (
-      <p>
-        An equalizer, stereo tools, dynamics, reverb and speed, plus UltraLoud for quiet tracks.
-        Sound Quality shows Lossless, Dolby Atmos and Spatial Audio, and says active only when it
-        is.
-      </p>
-    ),
-  },
-  {
-    title: 'Make it yours',
-    icon: (
-      <>
-        <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-.5-2 1-2h2a3 3 0 0 0 3-3c0-5-3.5-11-8-11Z" />
-        <circle cx="8" cy="11" r="1.2" />
-        <circle cx="11.5" cy="7.5" r="1.2" />
-        <circle cx="15.5" cy="10" r="1.2" />
-      </>
-    ),
-    body: (
-      <p>
-        Accent colors, themes, layouts, icons and lyric styles live in one place. Hand the accent
-        to the song: Listenify can take its color from the cover art.
-      </p>
-    ),
-  },
-]
-
-const pills = [
-  'Radio stations',
-  'Music Haptics',
-  'Video playback',
-  'Downloads',
-  'Mood Stations',
-  'Generate Playlist',
-  'Screenshot share cards',
-  'Import audio, video and ZIP',
-  'Widgets & Siri',
-  'Concerts near you',
-]
-
 export default function Features() {
   return (
-    <section className="section" id="features">
+    <section className="section feature-section" id="features" tabIndex={-1} aria-labelledby="features-title">
       <div className="wrap">
-        <div className="section-head reveal">
-          <span className="kicker">Features</span>
-          <h2>Everything a player should do.</h2>
-          <p>Listenify covers the whole listening day, from the first search to the last song of the night.</p>
+        <div className="feature-story">
+          <header className="section-heading">
+            <h2 id="features-title">Find your next track.</h2>
+            <p>Search your local library on-device by song, artist, or lyrics you already have. Narrow the results by artist, year, or downloaded tracks.</p>
+          </header>
+          <LibraryPreview />
         </div>
 
-        <div className="bento">
-          {features.map((feature) => (
-            <article key={feature.title} className={`card reveal${feature.wide ? ' card-wide' : ''}`}>
-              <Icon>{feature.icon}</Icon>
-              <h3>{feature.title}</h3>
-              {feature.body}
+        <div className="mix-story">
+          <div className="mix-copy">
+            <h3>Let one track flow into the next.</h3>
+            <p>AutoMix can use beat and loudness information to blend downloaded tracks.</p>
+          </div>
+          <figure className="mix-preview">
+            <div className="mix-tracks" aria-hidden="true">
+              <div><img src={asset('after-the-ridge.webp')} alt="" width={52} height={52} loading="lazy" /><span>After the Ridge</span></div>
+              <Symbol name="mix" size={23} />
+              <div><img src={asset('night-ferry-small.webp')} alt="" width={52} height={52} loading="lazy" /><span>Night Ferry</span></div>
+            </div>
+            <div className="waveform" aria-hidden="true">
+              {Array.from({ length: 42 }, (_, i) => <i key={i} style={{ height: `${20 + (i * 43 % 29) * 2.4}%` }} />)}
+            </div>
+            <figcaption>Illustrated AutoMix transition</figcaption>
+          </figure>
+        </div>
+
+        <div className="feature-index">
+          {moreFeatures.map(({ title, icon, text }) => (
+            <article key={title}>
+              <Symbol name={icon} />
+              <div><h3>{title}</h3><p>{text}</p></div>
             </article>
-          ))}
-        </div>
-
-        <div className="pill-row reveal" aria-label="More features">
-          {pills.map((pill) => (
-            <span key={pill} className="pill">
-              {pill}
-            </span>
           ))}
         </div>
       </div>

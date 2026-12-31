@@ -1,4 +1,4 @@
-import { backendConfigured, config } from './config'
+import { fulfillmentConfigured, config } from './config'
 
 /**
  * Contract for the Website ⇄ PaidKit fulfillment API (temporary-key flow).
@@ -74,7 +74,7 @@ async function callFunction<T>(
   body: Record<string, unknown>,
   idempotencyKey: string,
 ): Promise<T> {
-  if (!backendConfigured()) {
+  if (!fulfillmentConfigured()) {
     throw new FulfillmentError('NOT_CONFIGURED', ERROR_MESSAGES.NOT_CONFIGURED, 0)
   }
   let response: Response
@@ -87,6 +87,7 @@ async function callFunction<T>(
         'x-idempotency-key': idempotencyKey,
       },
       body: JSON.stringify(body),
+      cache: 'no-store',
       signal: AbortSignal.timeout(20000),
     })
   } catch {
@@ -99,11 +100,10 @@ async function callFunction<T>(
   const payload = (await response.json().catch(() => null)) as
     | (T & { ok?: boolean; error?: { code?: string; message?: string } })
     | null
-  if (!response.ok || !payload) {
+  if (!response.ok || payload?.ok !== true) {
     const code = payload?.error?.code ?? 'TEMPORARILY_UNAVAILABLE'
     const message =
       ERROR_MESSAGES[code] ??
-      payload?.error?.message ??
       (response.status >= 500
         ? 'The service is temporarily unavailable. Try again shortly.'
         : 'The request could not be completed. Try again.')
@@ -161,25 +161,4 @@ export function formatDate(value: string | null): string {
     hour: 'numeric',
     minute: '2-digit',
   })
-}
-
-/**
- * Read the temporary key from the purchase return link. The fragment is
- * preferred so the key never reaches server logs. The key is removed from the
- * address bar right away.
- */
-export function takeTempKeyFromUrl(): string {
-  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
-  const queryParams = new URLSearchParams(window.location.search)
-  const key = (hashParams.get('temp_key') ?? queryParams.get('temp_key') ?? '').trim()
-
-  hashParams.delete('temp_key')
-  queryParams.delete('temp_key')
-  const hash = hashParams.toString()
-  const query = queryParams.toString()
-  const clean = `${window.location.pathname}${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`
-  if (window.location.hash || window.location.search) {
-    window.history.replaceState({}, document.title, clean)
-  }
-  return key
 }

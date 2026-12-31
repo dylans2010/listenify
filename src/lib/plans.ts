@@ -15,11 +15,8 @@ export interface PublicPlan {
   price: string
   currency: string
   summary: string
-  description: string
   highlights: string[]
   maxDevices: number
-  featured: boolean
-  wide: boolean
 }
 
 interface PlanRow {
@@ -44,8 +41,6 @@ interface PlanFeatureRow {
     | null
 }
 
-const FEATURED_PLAN = 'premium'
-const WIDE_PLANS = new Set(['unlimited', 'one'])
 
 function formatMonthly(cents: number | null, currency: string): string {
   if (cents == null) return ''
@@ -119,11 +114,8 @@ export async function fetchPublicPlans(signal: AbortSignal): Promise<PublicPlan[
       price: formatMonthly(priceCents, currency),
       currency,
       summary: row.short_description?.trim() || row.description?.trim() || '',
-      description: row.description?.trim() || '',
       highlights: featuresByPlan.get(row.id) ?? [],
       maxDevices: typeof row.max_devices === 'number' && row.max_devices > 0 ? row.max_devices : 0,
-      featured: row.id === FEATURED_PLAN,
-      wide: WIDE_PLANS.has(row.id),
     })
   }
   return plans
